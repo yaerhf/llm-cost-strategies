@@ -369,3 +369,7 @@ The same combination, with a 200,000-token context trimmed to 76,000, ranges fro
 - Hit rates are inputs, not predictions. Nothing here estimates them for you.
 - Latency is not modelled. Several strategies add a call.
 - The small model's own cache discount is ignored; it is small unless the small model is given a large context.
+
+## Licence
+
+Copyright 2026 yaerhf. Licensed under [Creative Commons Attribution 4.0 International](LICENSE) (CC BY 4.0): you may share and adapt this work, including commercially, if you give credit.
