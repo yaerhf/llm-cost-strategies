@@ -6,6 +6,30 @@ It is written for a developer or a coding agent auditing an existing service. No
 
 Status: draft. The equations are derived from provider price rules, not validated against real bills. The provider figures were read in December 2026 and will go stale; check them before use.
 
+## At a glance
+
+| # | Strategy | Cuts | Can change the answer? | Pays when |
+|---|---|---|---|---|
+| 1 | One stable prefix | Input | No | Hit rate beats the write surcharge; always, if writes are free |
+| 2 | Keep-alive ping | Input | No | Pings cost less than the misses they prevent |
+| 3 | Routed trimmed prefix | Input | Yes | The trimmed prefix stays warm and the router is rarely wrong |
+| 4 | Short uncached context | Input | Yes | The short context is under about 5% of the cached one, or the cache is cold |
+| 5 | Small model answers the easy share | Input and output | Yes | The easy share is worth more than one small-model call per request |
+| 6 | Compress, then expand | Output | Yes | The compressed form is meaningfully shorter and wording is not the product |
+| 7 | Thinking level per route | Output | Yes | The route does not need the reasoning |
+| 8 | Batch or flex pricing | Both | No | Nobody is waiting for the result |
+| 9 | Edits as patches | Output | Rarely | Revisions change a small part of the text |
+| 10 | Response reuse | Both | Yes | Requests repeat |
+| 11 | Coalescing | Input | Slightly | Several questions share one context |
+| 12 | History compaction | Input | Yes | Many turns remain and the cache discount is small |
+| 13 | Code instead of a model | Both | No | The step needs no judgement |
+
+## In this repository
+
+- `README.md`: the strategies and their equations.
+- [`calculator.html`](calculator.html): an interactive model of strategies 1, 3, 4 and 5 and their combinations. Open it in a browser; it has no dependencies and sends nothing anywhere.
+- [`AUDIT.md`](AUDIT.md): instructions you can hand to a coding agent so it audits your service against this document.
+
 ## How to use it
 
 1. Collect the measurements in [What to measure](#what-to-measure) from your usage logs.

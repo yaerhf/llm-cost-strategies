@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM cost strategies calculator</title>
+<style>
+:root{--bg:#fff;--ink:#1a1a1a;--ink2:#666;--line:#e2e2e2;--bar:#b4b2a9;--best:#257de0;--field:#f5f5f3}
+@media (prefers-color-scheme:dark){:root{--bg:#191919;--ink:#efefef;--ink2:#9c9c9c;--line:#333;--bar:#5f5e5a;--best:#338ced;--field:#262626}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:860px;margin:0 auto;padding:28px 20px 48px}
+h1{font-size:22px;font-weight:600;margin:0 0 4px}
+h2{font-size:14px;font-weight:600;margin:22px 0 6px}
+p{color:var(--ink2);margin:0 0 14px;font-size:14px}
+a{color:var(--best)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:0 32px}
+.prices{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:6px}
+.prices label,.row label{color:var(--ink2);font-size:13px}
+.prices input{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--field);color:var(--ink);font:inherit}
+.row{display:grid;grid-template-columns:170px minmax(0,1fr) 68px;align-items:center;gap:10px;margin:7px 0}
+.row span{text-align:right;font-variant-numeric:tabular-nums;font-size:13px}
+.row input{width:100%;accent-color:var(--best)}
+.res{display:grid;grid-template-columns:230px minmax(0,1fr) 70px 54px;align-items:center;gap:10px;margin:9px 0;font-size:14px}
+.res .v{text-align:right;font-variant-numeric:tabular-nums}
+.res .pct{color:var(--ink2)}
+.bar{height:14px;border-radius:0 4px 4px 0;background:var(--bar)}
+.sep{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+#notes{color:var(--ink2);font-size:14px;margin-top:14px}
+#notes b{color:var(--ink);font-weight:600}
+@media (max-width:560px){.res{grid-template-columns:140px minmax(0,1fr) 62px 46px;font-size:13px}.row{grid-template-columns:130px minmax(0,1fr) 60px}}
+</style>
+</head>
+<body>
+<main>
+<h1>LLM cost strategies calculator</h1>
+<p>A model of four strategies and two combinations from the <a href="README.md">strategies document</a>. Every hit rate is an input: measure yours and set it. Results are estimates from list prices, not predictions of a bill. Nothing you enter leaves this page.</p>
+
+<h2>Prices, dollars per 1M tokens</h2>
+<div class="prices">
+<div><label for="p_in">Big model input</label><input id="p_in" type="number" min="0" step="0.01" value="1.5"></div>
+<div><label for="p_cache">Big model cached input</label><input id="p_cache" type="number" min="0" step="0.001" value="0.075"></div>
+<div><label for="p_out">Big model output</label><input id="p_out" type="number" min="0" step="0.01" value="7.5"></div>
+<div><label for="s_in">Small model input</label><input id="s_in" type="number" min="0" step="0.01" value="0.1"></div>
+<div><label for="s_out">Small model output</label><input id="s_out" type="number" min="0" step="0.01" value="0.5"></div>
+</div>
+
+<h2>Cache rules of the big model</h2>
+<div class="prices">
+<div><label for="w">Write multiplier</label><input id="w" type="number" min="1" step="0.05" value="1"></div>
+<div><label for="M">Minimum cacheable tokens</label><input id="M" type="number" min="0" step="1" value="4096"></div>
+<div><label for="Tmin">Always-uncached tail</label><input id="Tmin" type="number" min="0" step="1" value="2050"></div>
+<div><label for="U">Volatile tokens per request</label><input id="U" type="number" min="0" step="1" value="300"></div>
+</div>
+
+<div class="cols">
+<div id="colA"></div>
+<div id="colB"></div>
+</div>
+
+<h2>Cost per 1,000 requests</h2>
+<div id="out"></div>
+<div id="notes"></div>
+</main>
+<script>
+var TR = 800, LBL = 20;
+var defs = [
+  ['A', 'Workload'],
+  ['S', 'Full context (tokens)', 4000, 200000, 1000, 21000],
+  ['h', 'Cache hit rate, full', 0, 100, 1, 50, '%'],
+  ['Oh', 'Output, normal request', 200, 8000, 100, 3000],
+  ['f', 'Share of easy requests', 0, 100, 1, 30, '%'],
+  ['Oe', 'Big-model output if easy', 100, 4000, 100, 1000],
+  ['B', 'Routing options'],
+  ['Sr', 'Trimmed prefix (tokens)', 1000, 100000, 1000, 8000],
+  ['hr', 'Cache hit rate, trimmed', 0, 100, 1, 40, '%'],
+  ['Ss', 'Short context (tokens)', 200, 8000, 100, 2000],
+  ['Os', 'Small-model answer', 50, 2000, 50, 300],
+  ['e', 'Wrong route or bad answer', 0, 30, 1, 5, '%']
+];
+var col = null;
+defs.forEach(function (d) {
+  if (d.length === 2) {
+    col = document.getElementById('col' + d[0]);
+    var t = document.createElement('h2');
+    t.textContent = d[1];
+    col.appendChild(t);
+    return;
+  }
+  var r = document.createElement('div');
+  r.className = 'row';
+  r.innerHTML = '<label for="i_' + d[0] + '">' + d[1] + '</label><input type="range" id="i_' + d[0] +
+    '" min="' + d[2] + '" max="' + d[3] + '" step="' + d[4] + '" value="' + d[5] + '"><span id="o_' + d[0] + '"></span>';
+  col.appendChild(r);
+});
+function num(id) {
+  var x = parseFloat(document.getElementById(id).value);
+  return isFinite(x) && x >= 0 ? x : 0;
+}
+function money(x) {
+  return (x < 0 ? '-' : '') + '$' + Math.abs(x).toFixed(2);
+}
+function calc() {
+  var v = {};
+  defs.forEach(function (d) {
+    if (d.length > 2) {
+      var x = +document.getElementById('i_' + d[0]).value;
+      v[d[0]] = d[6] ? x / 100 : x;
+      document.getElementById('o_' + d[0]).textContent = d[6] ? x + '%' : x.toLocaleString('en-US');
+    }
+  });
+  var p = num('p_in'), c = num('p_cache'), po = num('p_out'), si = num('s_in'), so = num('s_out');
+  var w = Math.max(1, num('w')), M = num('M'), Tmin = num('Tmin'), U = num('U');
+  function bigIn(S, h) {
+    var tot = S + U;
+    if (tot < M) h = 0;
+    var K = Math.max(0, S - Math.max(0, Tmin - U));
+    return ((tot - h * K) * p + h * K * c + (w - 1) * p * (1 - h) * K) / 1e6;
+  }
+  function big(S, O, h) { return bigIn(S, h) + O * po / 1e6; }
+  function small(T, O) { return (T * si + O * so) / 1e6; }
+  var Sr = Math.min(v.Sr, v.S), f = v.f, e = v.e;
+  function full(O) { return big(v.S, O, v.h); }
+  var R = small(TR + U, LBL), T = small(v.Ss + U, LBL);
+  var hardTrim = big(Sr, v.Oh, v.hr) + e * full(v.Oh);
+  var redoEasy = e * f * full(v.Oe);
+  var base = f * full(v.Oe) + (1 - f) * full(v.Oh);
+  var trim = R + f * big(Sr, v.Oe, v.hr) + (1 - f) * big(Sr, v.Oh, v.hr) + e * base;
+  var casc = f * small(v.Ss + U, v.Os) + (1 - f) * (T + full(v.Oh)) + redoEasy;
+  var shortc = R + f * big(v.Ss, v.Oe, 0) + (1 - f) * full(v.Oh) + redoEasy;
+  var cascTrim = f * small(v.Ss + U, v.Os) + (1 - f) * (T + hardTrim) + redoEasy;
+  var shortTrim = R + f * big(v.Ss, v.Oe, 0) + (1 - f) * hardTrim + redoEasy;
+  var rows = [
+    ['One cached prefix (baseline)', base],
+    ['Trimmed prefix', trim],
+    ['Small model answers easy ones', casc],
+    ['Short context for easy ones', shortc],
+    ['Small model + trimmed prefix', cascTrim],
+    ['Short context + trimmed prefix', shortTrim]
+  ];
+  var mx = Math.max.apply(null, rows.map(function (r) { return r[1]; }));
+  var mn = Math.min.apply(null, rows.map(function (r) { return r[1]; }));
+  var out = document.getElementById('out');
+  out.innerHTML = '';
+  rows.forEach(function (r, i) {
+    var d = document.createElement('div');
+    d.className = 'res' + (i === 4 ? ' sep' : '');
+    var pct = base > 0 ? (r[1] / base - 1) * 100 : 0;
+    var width = mx > 0 ? Math.max(1, Math.round(r[1] / mx * 100)) : 1;
+    d.innerHTML = '<div>' + r[0] + '</div><div><div class="bar" style="width:' + width + '%;' +
+      (r[1] === mn ? 'background:var(--best)' : '') + '"></div></div><div class="v"><b>' + money(r[1] * 1000) +
+      '</b></div><div class="v pct">' + (i === 0 ? '' : (pct > 0 ? '+' : '') + pct.toFixed(0) + '%') + '</div>';
+    out.appendChild(d);
+  });
+  function sv(x) { return (base - x) * 1000; }
+  var inShare = base > 0 ? (1 - (f * v.Oe + (1 - f) * v.Oh) * po / 1e6 / base) * 100 : 0;
+  document.getElementById('notes').innerHTML =
+    'Input is <b>' + inShare.toFixed(0) + '%</b> of the baseline cost; output is the rest.<br>' +
+    'Small model + trimmed prefix saves <b>' + money(sv(cascTrim)) + '</b> per 1,000; the two savings added separately would be <b>' + money(sv(casc) + sv(trim)) + '</b>.<br>' +
+    'Short context + trimmed prefix saves <b>' + money(sv(shortTrim)) + '</b> per 1,000; added separately would be <b>' + money(sv(shortc) + sv(trim)) + '</b>.<br>' +
+    'Fixed in this model: ' + TR + ' tokens of router instructions and a ' + LBL + '-token route label. Diverting easy requests does not lower the hit rates for you; lower them yourself to see that effect.';
+}
+Array.prototype.forEach.call(document.querySelectorAll('input'), function (el) {
+  el.addEventListener('input', calc);
+});
+calc();
+</script>
+</body>
+</html>
